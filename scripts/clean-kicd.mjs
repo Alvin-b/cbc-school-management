@@ -164,8 +164,55 @@ const CORE = (value) => words(value).filter((w) => !STOPWORDS.has(w)).join(' ');
 /* Fragments that survived as "strands" while the real heading was lost. */
 const STRAND_FRAGMENT = /^(stran\s*d|strand|trand|sub\s*strand|the|christ)$/i;
 const HEADER_JUNK = /^(sub[\s-]*strand|strand|trand)$/i;
-/* "Stran d", "Sub- Strand": the same headings with a line-wrap space. */
-const headerish = (value) => HEADER_JUNK.test(tidy(value).replace(/\s+/g, ''));
+/* "Stran d", "Sub- Strand": the same headings with a line-wrap space.
+ * "SSuubb--SSttrraanndd": the same heading with every letter doubled, which
+ * only shows once the label has been cleaned. */
+const compact = (value) => tidy(value).replace(/\s+/g, '');
+const headerish = (value) =>
+  HEADER_JUNK.test(compact(value)) || HEADER_JUNK.test(compact(cleanLabel(value)));
+
+/* The column captions of a design's table, which arrive as a "row" of their own
+ * wherever the header repeats mid-page. Such a row has no curriculum in it. */
+const CAPTIONS = [
+  'specific learning outcomes', 'specific learning outcome',
+  'suggested learning experiences', 'suggested learning experience',
+  'suggested learning experiences customise to the focus of the grade',
+  'suggested key inquiry questions', 'suggested key inquiry question',
+  'key inquiry questions', 'key inquiry question', 'key inquiry',
+  'core competencies', 'core competence', 'competencies to be developed',
+  'essential values', 'values and competences developed',
+  'suggested resources', 'suggested assessment', 'suggested assessment methods',
+  'main essences of the strand', 'essences of the strand',
+  'community service learning', 'links to other subjects',
+  'integration of pertinent and contemporary issues',
+  'general learning outcomes', 'rationale for the design',
+  'the learner is guided to',
+  'by the end of the sub strand the learner should be able to',
+  'by the end of the strand the learner should be able to',
+  'outcomes', 'experiences', 'strand', 'sub strand', 'assessment', 'resources',
+].sort((a, b) => b.length - a.length);
+
+const CONTENT_KEYS = ['outcomes', 'experiences', 'competencies', 'standards', 'inquiry', 'resources', 'inclusive', 'assessment'];
+
+const captionLetters = (value) =>
+  collapseDoubled(String(value ?? ''))
+    .replace(/([^A-Za-z0-9])\1+/g, '$1') // "((ss))" from doubled "(s)"
+    .replace(/\(s\)/gi, 's')
+    .toLowerCase()
+    .replace(/[^a-z]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/* Nothing but captions (or nothing at all) in every content column. */
+function captionOnly(row) {
+  let rest = CONTENT_KEYS.map((key) => captionLetters(row[key])).join(' ');
+  if (!rest.trim()) return true;
+  for (const caption of CAPTIONS) rest = rest.split(caption).join(' ');
+  /* A stray plural "s" is all a doubled "(s)" leaves behind. */
+  return rest.replace(/[^a-z]/g, '').replace(/s+$/, '').length === 0;
+}
+
+const captionHeading = (value) => CAPTIONS.includes(labelKey(value));
 
 /* Creatives across grades 1-6 arrive with the strand heading in capitals. */
 const ALL_CAPS = /^[^a-z]*$/;
@@ -395,8 +442,10 @@ for (const row of rows) {
     continue;
   }
   /* The same header row once its strand has been repaired: no curriculum
-   * content at all, just the table's own "Sub-Strand" caption. */
-  if (headerish(row.sub_strand) && String(row.outcomes || '').length + String(row.experiences || '').length <= 100) {
+   * content at all, just the table's own captions. Judged on the content
+   * rather than its length, because a caption printed letter-by-letter (or
+   * with every letter doubled) is longer than a real lesson's opening line. */
+  if ((headerish(row.sub_strand) || captionHeading(row.sub_strand)) && captionOnly(row)) {
     deletes.add(row.id);
     junkIds.add(row.id);
     junk += 1;
@@ -546,38 +595,62 @@ if (portableOnly) {
     );
   }
 
-  // 3. Strand spellings: one statement per (grade, subject, original label).
-  const strandFixes = new Map();
-  for (const { row, strand } of resolved) {
-    if (strand === row.strand) continue;
-    const key = [row.grade, row.subject_id, row.strand].join('\u0000');
-    if (!strandFixes.has(key)) {
-      strandFixes.set(key, { grade: row.grade, subject: row.subject_id, from: row.strand, to: strand });
+  // 3. Labels: one statement per distinct pair of original labels. Keying on the
+  //    pair keeps two sub-strands that shared a broken strand apart ("Christ"
+  //    holds both Bible stories and the birth of Jesus), and rewriting strand
+  //    and sub-strand together means a sub-strand fix never misses rows whose
+  //    strand is renamed in the same pass.
+  const labelFixes = new Map();
+  for (const { row, strand, subStrand } of resolved) {
+    if (strand === row.strand && subStrand === row.sub_strand) continue;
+    const key = [row.grade, row.subject_id, row.strand, row.sub_strand].join('\u0000');
+    if (!labelFixes.has(key)) {
+      labelFixes.set(key, {
+        grade: row.grade,
+        subject: row.subject_id,
+        fromStrand: row.strand,
+        fromSub: row.sub_strand,
+        strand,
+        subStrand,
+      });
     }
   }
-  for (const fix of strandFixes.values()) {
+  for (const fix of labelFixes.values()) {
     statements.push(
-      `UPDATE kicd_designs SET strand = ${sqlEscape(fix.to)}, updated_at = datetime('now')`
+      `UPDATE kicd_designs SET strand = ${sqlEscape(fix.strand)}, sub_strand = ${sqlEscape(fix.subStrand)}, updated_at = datetime('now')`
       + ` WHERE grade = ${sqlEscape(fix.grade)} AND subject_id = ${sqlEscape(fix.subject)}`
-      + ` AND strand = ${sqlEscape(fix.from)};`,
+      + ` AND strand = ${sqlEscape(fix.fromStrand)} AND sub_strand = ${sqlEscape(fix.fromSub)};`,
     );
   }
 
-  // 4. Sub-strand labels, after the strand fixes, scoped to the same design.
-  const subFixes = new Map();
+  // 4b. One spelling per sub-strand: "Matamshi bora" and "Matamshi Bora" are
+  //     the same lesson, but the deletes below compare exact values, so the
+  //     variants have to be merged into the fullest spelling first.
+  const spellings = new Map(); // grade|subject|subStrandKey -> { grade, subject, variants }
   for (const { row, subStrand } of resolved) {
-    if (subStrand === row.sub_strand) continue;
-    const key = [row.grade, row.subject_id, row.sub_strand].join('\u0000');
-    if (!subFixes.has(key)) {
-      subFixes.set(key, { grade: row.grade, subject: row.subject_id, from: row.sub_strand, to: subStrand });
+    if (junkIds.has(row.id)) continue;
+    const key = [row.grade, row.subject_id, labelKey(subStrand)].join('\u0000');
+    if (!spellings.has(key)) {
+      spellings.set(key, { grade: row.grade, subject: row.subject_id, variants: new Map() });
     }
+    const group = spellings.get(key);
+    if (!group.variants.has(subStrand)) group.variants.set(subStrand, { content: 0, count: 0 });
+    const entry = group.variants.get(subStrand);
+    entry.content += contentScore(row);
+    entry.count += 1;
   }
-  for (const fix of subFixes.values()) {
-    statements.push(
-      `UPDATE kicd_designs SET sub_strand = ${sqlEscape(fix.to)}, updated_at = datetime('now')`
-      + ` WHERE grade = ${sqlEscape(fix.grade)} AND subject_id = ${sqlEscape(fix.subject)}`
-      + ` AND sub_strand = ${sqlEscape(fix.from)};`,
-    );
+  for (const group of spellings.values()) {
+    if (group.variants.size < 2) continue;
+    const [chosen] = [...group.variants]
+      .sort((a, b) => b[1].content - a[1].content || b[1].count - a[1].count || (a[0] < b[0] ? -1 : 1))[0];
+    for (const variant of group.variants.keys()) {
+      if (variant === chosen) continue;
+      statements.push(
+        `UPDATE kicd_designs SET sub_strand = ${sqlEscape(chosen)}, updated_at = datetime('now')`
+        + ` WHERE grade = ${sqlEscape(group.grade)} AND subject_id = ${sqlEscape(group.subject)}`
+        + ` AND sub_strand = ${sqlEscape(variant)};`,
+      );
+    }
   }
 
   // 5. One design per strand + sub-strand: drop the ones with less content, then
