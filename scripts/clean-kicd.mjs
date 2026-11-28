@@ -18,11 +18,15 @@
  *   node scripts/clean-kicd.mjs --apply
  *   node scripts/clean-kicd.mjs --apply --db .wrangler/state/v3/d1/<file>.sqlite
  *
- * For the deployed database, work on an export so the row ids match:
+ * For a deployed database you cannot export first, emit statements keyed on the
+ * label values rather than row ids -- the file then fits any tenant's copy:
+ *   node scripts/clean-kicd.mjs --db .wrangler/kicd-pre-clean.sqlite --portable
+ *   npx wrangler d1 execute <db> --remote --file clean-kicd-portable.sql
+ *
+ * Or, when you can export the live rows, keep the id-keyed statements:
  *   npx wrangler d1 export elimutrack --remote --output prod.sql
  *   sqlite3 prod.sqlite < prod.sql
  *   node scripts/clean-kicd.mjs --db prod.sqlite --sql
- *   npx wrangler d1 execute elimutrack --remote --file clean-kicd.sql
  *
  * The script is idempotent: a second run reports no changes.
  */
@@ -33,7 +37,8 @@ import { DatabaseSync } from 'node:sqlite';
 const root = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
-const sqlOnly = args.includes('--sql');
+const portableOnly = args.includes('--portable');
+const sqlOnly = args.includes('--sql') || portableOnly;
 const explicitDb = (() => {
   const i = args.indexOf('--db');
   return i >= 0 ? args[i + 1] : null;
@@ -158,7 +163,9 @@ const CORE = (value) => words(value).filter((w) => !STOPWORDS.has(w)).join(' ');
 
 /* Fragments that survived as "strands" while the real heading was lost. */
 const STRAND_FRAGMENT = /^(stran\s*d|strand|trand|sub\s*strand|the|christ)$/i;
-const HEADER_JUNK = /^(sub[\s-]*strand|strand)$/i;
+const HEADER_JUNK = /^(sub[\s-]*strand|strand|trand)$/i;
+/* "Stran d", "Sub- Strand": the same headings with a line-wrap space. */
+const headerish = (value) => HEADER_JUNK.test(tidy(value).replace(/\s+/g, ''));
 
 /* Creatives across grades 1-6 arrive with the strand heading in capitals. */
 const ALL_CAPS = /^[^a-z]*$/;
@@ -198,13 +205,19 @@ function resolveStrands(rows) {
       chosen.set(`${gk}|${sk}`, best.label);
     }
 
-    /* Stopword-only merges, only when one key contains the other. */
+    /* A fragment such as "Christ" or "Strand" is never a strand name: it is
+     * repaired per row (repairFragmentStrand) or left for the corrupt check,
+     * so it must neither absorb a real strand nor be absorbed by one -- the
+     * near-duplicate rule would otherwise fold "Christ" into "Christian
+     * values" before the repair ever sees it. */
     const keys = [...byStrand.keys()];
     const targets = new Map();
     for (const short of keys) {
+      if (STRAND_FRAGMENT.test(short)) continue;
       const shortWords = words(short);
       for (const long of keys) {
         if (long === short) continue;
+        if (STRAND_FRAGMENT.test(long)) continue;
         const longWords = words(long);
         const contains = shortWords.every((w) => longWords.includes(w));
         if (!contains) continue;
@@ -227,9 +240,11 @@ function resolveStrands(rows) {
     );
     for (const short of keys) {
       if ((counts.get(short) || 0) > 1 || targets.has(short)) continue;
+      if (STRAND_FRAGMENT.test(short)) continue;
       const shortWords = words(short);
       const target = keys.find((long) => {
         if (long === short) return false;
+        if (STRAND_FRAGMENT.test(long)) return false;
         if ((counts.get(long) || 0) < 2) return false;
         const longWords = words(long);
         const subset = shortWords.every((w) => longWords.includes(w));
@@ -249,12 +264,12 @@ function resolveStrands(rows) {
       .map((w) => w.slice(0, 6))
       .sort();
     for (const short of keys) {
-      if (targets.has(short)) continue;
+      if (targets.has(short) || STRAND_FRAGMENT.test(short)) continue;
       const shortCore = core(short);
       if (!shortCore.length) continue;
       const shortCount = counts.get(short) || 0;
       const candidate = keys.find((long) => {
-        if (long === short || targets.has(long)) return false;
+        if (long === short || targets.has(long) || STRAND_FRAGMENT.test(long)) return false;
         const longCore = core(long);
         const equal = shortCore.length === longCore.length
           && shortCore.every((w, i) => w === longCore[i]);
@@ -359,6 +374,8 @@ function closestStrand(gradeKey, label) {
 
 const plan = [];
 const deletes = new Set();
+const junkIds = new Set();
+const resolved = []; // every row's cleaned labels, including the duplicates later dropped
 const seen = new Map();
 let relabelled = 0;
 let duplicates = 0;
@@ -371,8 +388,17 @@ const originalById = new Map(rows.map((r) => [r.id, r]));
 for (const row of rows) {
   /* Rows whose strand and sub-strand are both a table header carry no
    * curriculum content at all. */
-  if (HEADER_JUNK.test(tidy(row.strand)) && HEADER_JUNK.test(tidy(row.sub_strand))) {
+  if (headerish(row.strand) && headerish(row.sub_strand)) {
     deletes.add(row.id);
+    junkIds.add(row.id);
+    junk += 1;
+    continue;
+  }
+  /* The same header row once its strand has been repaired: no curriculum
+   * content at all, just the table's own "Sub-Strand" caption. */
+  if (headerish(row.sub_strand) && String(row.outcomes || '').length + String(row.experiences || '').length <= 100) {
+    deletes.add(row.id);
+    junkIds.add(row.id);
     junk += 1;
     continue;
   }
@@ -387,10 +413,12 @@ for (const row of rows) {
   /* A fragment whose sub-strand was also junk ("Stran d" › "Christ"). */
   if (STRAND_FRAGMENT.test(strand) && labelKey(strand) === labelKey(row.sub_strand)) {
     deletes.add(row.id);
+    junkIds.add(row.id);
     junk += 1;
     continue;
   }
   const subStrand = cleanLabel(row.sub_strand);
+  resolved.push({ row, strand, subStrand });
   if (strand !== row.strand || subStrand !== row.sub_strand) relabelled += 1;
 
   const key = [row.tenant_id, row.grade, row.subject_id, labelKey(strand), labelKey(subStrand)].join('|');
@@ -479,25 +507,141 @@ for (const set of collisions) console.log(`  collision: ${[...set].join(' | ')}`
 
 const sqlEscape = (value) => `'${String(value).replace(/'/g, "''")}'`;
 const statements = [];
+
+if (portableOnly) {
+  /* Keyed on the values themselves, so the same file cleans any tenant's copy
+     of the library (a deployed database has its own row ids and tenant id).
+     Each rewrite is a pure function of the labels, so one statement per
+     (grade, subject, label) covers every row carrying that label -- including
+     the duplicates the id-keyed run removes by id. */
+
+  // 1. Disable corrupt rows first (old labels), then relabel, so both match.
+  const disabledKeys = new Set();
+  for (const id of disable) {
+    const original = originalById.get(id);
+    if (!original) continue;
+    const key = [original.grade, original.subject_id, original.strand, original.sub_strand].join('\u0000');
+    if (disabledKeys.has(key)) continue;
+    disabledKeys.add(key);
+    statements.push(
+      `UPDATE kicd_designs SET status = 'disabled', updated_at = datetime('now')`
+      + ` WHERE grade = ${sqlEscape(original.grade)} AND subject_id = ${sqlEscape(original.subject_id)}`
+      + ` AND strand = ${sqlEscape(original.strand)} AND sub_strand = ${sqlEscape(original.sub_strand)};`,
+    );
+  }
+
+  // 2. Rows that are only a table header, or a fragment with a junk sub-strand.
+  //    Keyed on the original labels, so it runs before any relabel.
+  const junkKeys = new Set();
+  for (const id of junkIds) {
+    const original = originalById.get(id);
+    if (!original) continue;
+    const key = [original.grade, original.subject_id, original.strand, original.sub_strand].join('\u0000');
+    if (junkKeys.has(key)) continue;
+    junkKeys.add(key);
+    statements.push(
+      `DELETE FROM kicd_designs`
+      + ` WHERE grade = ${sqlEscape(original.grade)} AND subject_id = ${sqlEscape(original.subject_id)}`
+      + ` AND strand = ${sqlEscape(original.strand)} AND sub_strand = ${sqlEscape(original.sub_strand)};`,
+    );
+  }
+
+  // 3. Strand spellings: one statement per (grade, subject, original label).
+  const strandFixes = new Map();
+  for (const { row, strand } of resolved) {
+    if (strand === row.strand) continue;
+    const key = [row.grade, row.subject_id, row.strand].join('\u0000');
+    if (!strandFixes.has(key)) {
+      strandFixes.set(key, { grade: row.grade, subject: row.subject_id, from: row.strand, to: strand });
+    }
+  }
+  for (const fix of strandFixes.values()) {
+    statements.push(
+      `UPDATE kicd_designs SET strand = ${sqlEscape(fix.to)}, updated_at = datetime('now')`
+      + ` WHERE grade = ${sqlEscape(fix.grade)} AND subject_id = ${sqlEscape(fix.subject)}`
+      + ` AND strand = ${sqlEscape(fix.from)};`,
+    );
+  }
+
+  // 4. Sub-strand labels, after the strand fixes, scoped to the same design.
+  const subFixes = new Map();
+  for (const { row, subStrand } of resolved) {
+    if (subStrand === row.sub_strand) continue;
+    const key = [row.grade, row.subject_id, row.sub_strand].join('\u0000');
+    if (!subFixes.has(key)) {
+      subFixes.set(key, { grade: row.grade, subject: row.subject_id, from: row.sub_strand, to: subStrand });
+    }
+  }
+  for (const fix of subFixes.values()) {
+    statements.push(
+      `UPDATE kicd_designs SET sub_strand = ${sqlEscape(fix.to)}, updated_at = datetime('now')`
+      + ` WHERE grade = ${sqlEscape(fix.grade)} AND subject_id = ${sqlEscape(fix.subject)}`
+      + ` AND sub_strand = ${sqlEscape(fix.from)};`,
+    );
+  }
+
+  // 5. One design per strand + sub-strand: drop the ones with less content, then
+  // break equal-content ties so a group never keeps two rows.
+  statements.push(
+    'DELETE FROM kicd_designs WHERE id IN (\n'
+    + '  SELECT a.id FROM kicd_designs a JOIN (\n'
+    + '    SELECT tenant_id, grade, subject_id, strand, sub_strand,\n'
+    + '           max(length(outcomes) + length(experiences)) AS best\n'
+    + '      FROM kicd_designs GROUP BY 1,2,3,4,5 HAVING count(*) > 1\n'
+    + '  ) g ON g.tenant_id = a.tenant_id AND g.grade = a.grade AND g.subject_id = a.subject_id\n'
+    + '     AND g.strand = a.strand AND g.sub_strand = a.sub_strand\n'
+    + '  WHERE length(a.outcomes) + length(a.experiences) < g.best\n'
+    + ');',
+  );
+  statements.push(
+    'DELETE FROM kicd_designs WHERE id IN (\n'
+    + '  SELECT a.id FROM kicd_designs a JOIN (\n'
+    + '    SELECT tenant_id, grade, subject_id, strand, sub_strand, max(id) AS keep\n'
+    + '      FROM kicd_designs GROUP BY 1,2,3,4,5 HAVING count(*) > 1\n'
+    + '  ) g ON g.tenant_id = a.tenant_id AND g.grade = a.grade AND g.subject_id = a.subject_id\n'
+    + '     AND g.strand = a.strand AND g.sub_strand = a.sub_strand\n'
+    + '  WHERE a.id <> g.keep\n'
+    + ');',
+  );
+  // 6. The same sub-strand imported under two strand spellings with identical
+  // outcomes and experiences is one curriculum entry.
+  statements.push(
+    'DELETE FROM kicd_designs WHERE id IN (\n'
+    + '  SELECT a.id FROM kicd_designs a JOIN (\n'
+    + '    SELECT tenant_id, grade, subject_id, sub_strand, outcomes, experiences,\n'
+    + '           max(length(outcomes) + length(experiences)) AS best, max(id) AS keep\n'
+    + '      FROM kicd_designs\n'
+    + '     WHERE length(outcomes) + length(experiences) > 0\n'
+    + '     GROUP BY tenant_id, grade, subject_id, sub_strand, outcomes, experiences\n'
+    + '    HAVING count(*) > 1\n'
+    + '  ) g ON g.tenant_id = a.tenant_id AND g.grade = a.grade AND g.subject_id = a.subject_id\n'
+    + '     AND g.sub_strand = a.sub_strand AND g.outcomes = a.outcomes AND g.experiences = a.experiences\n'
+    + '  WHERE length(a.outcomes) + length(a.experiences) < g.best\n'
+    + '     OR (length(a.outcomes) + length(a.experiences) = g.best AND a.id <> g.keep)\n'
+    + ');',
+  );
+}
+
 for (const op of plan) {
+  if (portableOnly) break;
   if (op.action === 'relabel') {
     statements.push(
       `UPDATE kicd_designs SET strand = ${sqlEscape(op.strand)}, sub_strand = ${sqlEscape(op.subStrand)}, updated_at = datetime('now') WHERE id = ${sqlEscape(op.id)};`,
     );
   }
 }
-for (let i = 0; i < disable.length; i += 100) {
+for (let i = 0; portableOnly ? false : i < disable.length; i += 100) {
   const chunk = disable.slice(i, i + 100).map(sqlEscape).join(',');
   statements.push(`UPDATE kicd_designs SET status = 'disabled', updated_at = datetime('now') WHERE id IN (${chunk});`);
 }
 const ids = [...deletes];
-for (let i = 0; i < ids.length; i += 100) {
+for (let i = 0; portableOnly ? false : i < ids.length; i += 100) {
   const chunk = ids.slice(i, i + 100).map(sqlEscape).join(',');
   statements.push(`DELETE FROM kicd_designs WHERE id IN (${chunk});`);
 }
 
 if (sqlOnly) {
-  const file = path.join(root, 'clean-kicd.sql');
+  const file = path.join(root, portableOnly ? 'clean-kicd-portable.sql' : 'clean-kicd.sql');
   writeFileSync(file, `${statements.join('\n')}\n`, 'utf8');
   console.log(`\nSQL written to ${path.relative(root, file)}`);
   db.close();
