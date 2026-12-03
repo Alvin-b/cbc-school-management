@@ -121,7 +121,17 @@ export default function LearnersPage({ ctx }: { ctx: AppCtx }) {
                           <span className="w-6 h-6 rounded-full bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 flex items-center justify-center text-[10px] font-bold shrink-0">
                             {l.name.slice(0, 1)}
                           </span>
-                          <span className="text-xs font-semibold text-white truncate">{l.name}</span>
+                          <button
+                            type="button"
+                            title="Open rubric assessment"
+                            onClick={() => {
+                              ctx.setSelectedLearnerId(l.id);
+                              ctx.navigate('rubrics');
+                            }}
+                            className="text-xs font-semibold text-white truncate text-left hover:text-indigo-300 underline-offset-4 hover:underline"
+                          >
+                            {l.name}
+                          </button>
                         </div>
                         <div className="text-[10px] text-slate-500 font-mono mt-1.5 truncate">
                           {l.admissionNo} · {l.nemisUpi}

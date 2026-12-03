@@ -221,7 +221,11 @@ export default function Timetable({ ctx }: { ctx: AppCtx }) {
                       }
                       return null;
                     }
-                    const entry = getEntry(day, period.num!);
+                    if ((period as any).break || (period as any).lunch) {
+                      return null;
+                    }
+                    if (!('num' in period)) return null;
+                    const entry = getEntry(day, (period as LowerPeriodLesson).num);
                     const subjectName = entry?.subjectId ? 
                       (subjects.find(s => s.id === entry.subjectId)?.name || 
                        entry.subjectId === 'PPI' ? 'PPI' :
@@ -268,7 +272,11 @@ export default function Timetable({ ctx }: { ctx: AppCtx }) {
   }
 
   // Lower Primary
-  const lowerPeriods = [
+  interface LowerPeriodBase { time: string; }
+  interface LowerPeriodLesson extends LowerPeriodBase { num: number; }
+  interface LowerPeriodBreak extends LowerPeriodBase { break: boolean; letter: string; }
+  interface LowerPeriodLunch extends LowerPeriodBase { lunch: true; }
+  const lowerPeriods: Array<LowerPeriodLesson | LowerPeriodBreak | LowerPeriodLunch> = [
     { time: '8.20 / 9.00', num: 1 },
     { time: '9.00 / 9.40', num: 2 },
     { time: '9.40 / 10.00', break: true, letter: 'B' },
@@ -351,7 +359,7 @@ export default function Timetable({ ctx }: { ctx: AppCtx }) {
               <tr>
                 <th className="border border-slate-700 p-1 w-16 bg-blue-200"></th>
                 {lowerPeriods.map((p, i) => (
-                  <th key={i} className={`border border-slate-700 p-1 text-[8px] text-slate-900 ${p.break || p.lunch ? 'bg-slate-300' : 'bg-blue-200'}`}>
+                  <th key={i} className={`border border-slate-700 p-1 text-[8px] text-slate-900 ${(p as any).break || (p as any).lunch ? 'bg-slate-300' : 'bg-blue-200'}`}>
                     <div className="font-semibold">{p.time}</div>
                   </th>
                 ))}
@@ -362,19 +370,24 @@ export default function Timetable({ ctx }: { ctx: AppCtx }) {
                 <tr key={day}>
                   <td className="border border-slate-700 p-1 text-center font-bold text-red-700 bg-blue-100 text-xs">{DAY_LABELS[day]}</td>
                   {lowerPeriods.map((period, pIdx) => {
-                    if (period.break) {
+                    const periodAny = period as any;
+                    if (periodAny.break) {
                       if (dayIdx === 0) {
                         return <td key={pIdx} className="border border-slate-700 p-1 text-center bg-slate-300 font-bold text-slate-900" rowSpan={5}>{lowerBreakLetters.join(' ')}</td>;
                       }
                       return null;
                     }
-                    if (period.lunch) {
+                    if (periodAny.lunch) {
                       if (dayIdx === 0) {
                         return <td key={pIdx} className="border border-slate-700 p-1 text-center bg-slate-300 font-bold text-slate-900" rowSpan={5}>{lowerLunchLetters.join(' ')}</td>;
                       }
                       return null;
                     }
-                    const entry = getEntry(day, period.num!);
+                    if ((period as any).break || (period as any).lunch) {
+                      return null;
+                    }
+                    if (!('num' in period)) return null;
+                    const entry = getEntry(day, (period as LowerPeriodLesson).num);
                     const lowerSubjectMap: any = {
                       'LITERACY': 'LITERACY ACTIVITIES',
                       'INDIGENOUS': 'INDIGENOUS LANGUAGE',

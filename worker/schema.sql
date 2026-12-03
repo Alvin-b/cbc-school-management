@@ -150,6 +150,11 @@ CREATE TABLE IF NOT EXISTS lesson_plans (
   lesson_date TEXT NOT NULL,
   topic       TEXT NOT NULL,
   sub_strand  TEXT NOT NULL DEFAULT '',
+  scheme_id   TEXT NOT NULL DEFAULT '',
+  term        TEXT NOT NULL DEFAULT '',
+  week        INTEGER NOT NULL DEFAULT 0,
+  lesson      INTEGER NOT NULL DEFAULT 0,
+  strand      TEXT NOT NULL DEFAULT '',
   content     TEXT NOT NULL,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
@@ -182,9 +187,10 @@ CREATE TABLE IF NOT EXISTS whatsapp_log (
 );
 CREATE INDEX IF NOT EXISTS idx_wa_tenant ON whatsapp_log (tenant_id, created_at);
 
--- Schemes of work: one row per class/subject/term/week, matching the KICD
--- scheme format. Teachers write rows for their assigned classes; admins write
--- any. `staff_id` is the author's staff row ('' when an admin wrote it).
+-- Schemes of work: one row per lesson (LSN) within a week, matching the KICD
+-- CBC scheme format (WK/LSN/STRAND/SUB-STRAND/OUTCOMES/EXPERIENCES/KEY INQUIRY/
+-- RESOURCES/ASSESSMENT/REFLECTION). Teachers write rows for their assigned
+-- classes; admins write any. `staff_id` is the author's staff row ('' admin).
 CREATE TABLE IF NOT EXISTS scheme_rows (
   id          TEXT PRIMARY KEY,
   tenant_id   TEXT NOT NULL,
@@ -194,6 +200,7 @@ CREATE TABLE IF NOT EXISTS scheme_rows (
   subject_id  TEXT NOT NULL,
   term        TEXT NOT NULL,
   week        INTEGER NOT NULL,
+  lesson      INTEGER NOT NULL DEFAULT 1,
   strand      TEXT NOT NULL DEFAULT '',
   sub_strand  TEXT NOT NULL DEFAULT '',
   outcomes    TEXT NOT NULL DEFAULT '',
@@ -206,7 +213,7 @@ CREATE TABLE IF NOT EXISTS scheme_rows (
   updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_scheme_unique
-  ON scheme_rows (tenant_id, stream, subject_id, term, week);
+  ON scheme_rows (tenant_id, stream, subject_id, term, week, lesson);
 CREATE INDEX IF NOT EXISTS idx_scheme_tenant ON scheme_rows (tenant_id, stream);
 
 -- Timetable: the admin defines teaching periods and places lessons in the
@@ -245,9 +252,16 @@ CREATE TABLE IF NOT EXISTS record_of_work (
   author      TEXT NOT NULL DEFAULT '',
   stream      TEXT NOT NULL,
   subject_id  TEXT NOT NULL,
+  term        TEXT NOT NULL DEFAULT '',
   day         TEXT NOT NULL,
   topic       TEXT NOT NULL,
   strand      TEXT NOT NULL DEFAULT '',
+  sub_strand  TEXT NOT NULL DEFAULT '',
+  work_covered TEXT NOT NULL DEFAULT '',
+  scheme_id   TEXT NOT NULL DEFAULT '',
+  lesson_plan_id TEXT NOT NULL DEFAULT '',
+  week        INTEGER NOT NULL DEFAULT 0,
+  lesson      INTEGER NOT NULL DEFAULT 0,
   class_size  INTEGER NOT NULL DEFAULT 0,
   absences    TEXT NOT NULL DEFAULT '',
   homework    TEXT NOT NULL DEFAULT '',
@@ -276,6 +290,50 @@ CREATE TABLE IF NOT EXISTS progress_records (
 );
 CREATE INDEX IF NOT EXISTS idx_progress_learner ON progress_records (learner_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_progress_tenant ON progress_records (tenant_id, created_at);
+
+-- KICD suggested assessment rubrics, imported from the curriculum planning
+-- reference catalog. The source maps indicators to a strand/sub-strand; it is
+-- an extracted, unreviewed reference and must not be presented as official
+-- assessment until a curriculum reviewer checks the source page.
+CREATE TABLE IF NOT EXISTS rubric_indicators (
+  id              INTEGER PRIMARY KEY,
+  grade           TEXT NOT NULL,
+  subject_key     TEXT NOT NULL,
+  subject_id      TEXT NOT NULL,
+  subject_name    TEXT NOT NULL,
+  strand          TEXT NOT NULL,
+  sub_strand      TEXT NOT NULL DEFAULT '',
+  indicator       TEXT NOT NULL,
+  exceeds         TEXT NOT NULL DEFAULT '',
+  meets           TEXT NOT NULL DEFAULT '',
+  approaches      TEXT NOT NULL DEFAULT '',
+  below           TEXT NOT NULL DEFAULT '',
+  complete        INTEGER NOT NULL DEFAULT 0,
+  source_page     INTEGER,
+  source_slug     TEXT NOT NULL DEFAULT '',
+  review_status   TEXT NOT NULL DEFAULT 'extracted_unreviewed',
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_rubric_grade_subject
+  ON rubric_indicators (grade, subject_key, strand, sub_strand);
+
+-- One current level (EE/ME/AE/BE) per learner and rubric indicator. A later
+-- click replaces the level; clicking the chosen level again clears it.
+CREATE TABLE IF NOT EXISTS rubric_assessments (
+  id          TEXT PRIMARY KEY,
+  tenant_id   TEXT NOT NULL,
+  learner_id  TEXT NOT NULL,
+  rubric_id   INTEGER NOT NULL,
+  staff_id    TEXT NOT NULL DEFAULT '',
+  author      TEXT NOT NULL DEFAULT '',
+  level       TEXT NOT NULL,
+  assessed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rubric_assessment_unique
+  ON rubric_assessments (tenant_id, learner_id, rubric_id);
+CREATE INDEX IF NOT EXISTS idx_rubric_assessment_learner
+  ON rubric_assessments (tenant_id, learner_id);
 
 -- Fee configuration per grade level (boarding/day differentiation)
 CREATE TABLE IF NOT EXISTS fee_config (
@@ -308,7 +366,9 @@ CREATE TABLE IF NOT EXISTS kicd_designs (
   standards    TEXT NOT NULL DEFAULT '',
   inquiry      TEXT NOT NULL DEFAULT '',
   resources    TEXT NOT NULL DEFAULT '',
+  assessment   TEXT NOT NULL DEFAULT '',
   inclusive    TEXT NOT NULL DEFAULT '',
+  suggested_lessons INTEGER,
   -- Provenance: where this design came from and when it was last verified.
   origin       TEXT NOT NULL DEFAULT 'school',   -- kicd | school | sample
   source_url   TEXT NOT NULL DEFAULT '',

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';import { Gradu
   CalendarCheck, FileSpreadsheet, Users, Award, GraduationCap as CapIcon,
   CreditCard, MessageSquare, Sparkles, LogOut, Layers, BookOpen, KeyRound, UserCog,
   CalendarRange, Clock, NotebookPen, TrendingUp, LibraryBig, BookMarked, Settings,
+  ClipboardList,
 } from 'lucide-react';
 import { api, ApiError, planSpec } from './lib/api';
 import type { Learner, Session } from './lib/types';
 import type { AppCtx, Toast } from './lib/context';
-import { signInUrl } from './lib/auth';
+import { AUTH } from './lib/auth';
 import { STREAMS } from './lib/curriculum';
 import { Badge } from './components/ui';
 import SignIn from './pages/SignIn';
@@ -28,6 +29,7 @@ import Schemes from './pages/Schemes';
 import Timetable from './pages/Timetable';
 import RecordOfWork from './pages/RecordOfWork';
 import Progress from './pages/Progress';
+import Rubrics from './pages/Rubrics';
 import KicdDesigns from './pages/KicdDesigns';
 import CurriculumResources from './pages/CurriculumResources';
 import SettingsPage from './pages/Settings';
@@ -43,7 +45,8 @@ const NAV_ITEMS = [
   { id: 'schemes', label: 'Schemes', icon: CalendarRange, service: 'schemes' },
   { id: 'timetable', label: 'Timetable', icon: Clock, service: 'timetable' },
   { id: 'recordwork', label: 'Record of Work', icon: NotebookPen, service: 'recordwork' },
-  { id: 'progress', label: 'Progress', icon: TrendingUp, service: 'progress' },
+  { id: 'rubrics', label: 'Rubric Assessment', icon: ClipboardList, service: 'progress' },
+  { id: 'progress', label: 'Progress Notes', icon: TrendingUp, service: 'progress' },
   { id: 'kicd', label: 'KICD Designs', icon: LibraryBig, service: 'kicd' },
   { id: 'resources', label: 'Approved Resources', icon: BookMarked, service: 'kicd' },
   { id: 'observations', label: 'Observations', icon: Eye, service: 'observations' },
@@ -239,6 +242,7 @@ export default function App() {
     schemes: <Schemes ctx={ctx} />,
     timetable: <Timetable ctx={ctx} />,
     recordwork: <RecordOfWork ctx={ctx} />,
+    rubrics: <Rubrics ctx={ctx} />,
     progress: <Progress ctx={ctx} />,
     kicd: <KicdDesigns ctx={ctx} />,
     resources: <CurriculumResources ctx={ctx} />,
@@ -325,7 +329,7 @@ export default function App() {
           {isAdmin ? (
             <form
               method="post"
-              action={signInUrl() + "/../auth/freebuff/signout"}
+              action={AUTH.signout}
               className="bg-slate-950/80 hover:bg-slate-800 border border-slate-800 p-0 rounded-xl"
               title="Sign out"
             >

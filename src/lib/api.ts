@@ -17,14 +17,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
 
+  const text = await res.text();
+  const body = text ? (() => { try { return JSON.parse(text); } catch { return null; } })() : null;
+
   if (res.status === 401) {
+    // A rejected password is not an expired session: keep the server's message and
+    // leave the sign-in form alone instead of bouncing the whole app back to it.
+    const code = (body && typeof body === 'object' && body.code) || 'unauthenticated';
+    if (code === 'BAD_CREDENTIALS') {
+      throw new ApiError(401, code, (body && body.error) || 'Username or password is incorrect');
+    }
     // Session expired or signed out: let the app render the sign-in screen.
     window.dispatchEvent(new CustomEvent('elimu:unauthenticated'));
     throw new ApiError(401, 'unauthenticated', 'Sign in required');
   }
-
-  const text = await res.text();
-  const body = text ? (() => { try { return JSON.parse(text); } catch { return null; } })() : null;
 
   if (!res.ok) {
     const msg =

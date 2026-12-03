@@ -66,6 +66,11 @@ export interface LessonPlan {
   lessonDate: string;
   topic: string;
   subStrand: string;
+  schemeId: string;
+  term: string;
+  week: number;
+  lesson: number;
+  strand: string;
   content: Record<string, string>;
   updatedAt: string;
 }
@@ -78,6 +83,7 @@ export interface SchemeRow {
   subjectId: string;
   term: string;
   week: number;
+  lesson: number; // LSN within the week (CBC scheme format)
   strand: string;
   subStrand: string;
   outcomes: string;
@@ -86,6 +92,8 @@ export interface SchemeRow {
   resources: string;
   assessment: string;
   remarks: string;
+  lessonPlanId: string;
+  recordOfWorkId: string;
   updatedAt: string;
 }
 
@@ -122,6 +130,12 @@ export interface RecordOfWorkRow {
   day: string;
   topic: string;
   strand: string;
+  subStrand: string;
+  workCovered: string;
+  schemeId: string;
+  lessonPlanId: string;
+  week: number;
+  lesson: number;
   classSize: number;
   absences: string;
   homework: string;
@@ -146,6 +160,85 @@ export interface ProgressRecord {
   createdAt: string;
 }
 
+export interface RubricSubject {
+  key: string;
+  id: string;
+  name: string;
+  indicators: number;
+  completeIndicators: number;
+  strands: number;
+  subStrands: number;
+}
+
+export interface RubricStrand {
+  name: string;
+  subStrands: {
+    name: string;
+    indicators: number;
+    completeIndicators: number;
+    scheduled?: boolean;
+    slot?: { term: string; week: number; lesson: number; lessonDate: string; source: string } | null;
+  }[];
+}
+
+export interface RubricIndicator {
+  id: number;
+  indicator: string;
+  EE: string;
+  ME: string;
+  AE: string;
+  BE: string;
+  complete: boolean;
+}
+
+export interface RubricTiming {
+  summary: string;
+  scheme: { term: string; week: number; lesson: number } | null;
+  schemes: { term: string; week: number; lesson: number }[];
+  lessonPlans: { lesson_date: string; term: string; week: number; lesson: number; topic: string }[];
+}
+
+export interface RubricLearnerStatus {
+  id: string;
+  name: string;
+  stream: string;
+  gradeLevel: string;
+  assessed: number;
+  total: number;
+  status: 'complete' | 'partial' | 'none';
+  counts: Record<'EE' | 'ME' | 'AE' | 'BE', number>;
+}
+
+export interface RubricListResponse {
+  available: boolean;
+  message: string;
+  grade: string;
+  stream: string;
+  subject: { key: string; id: string; name: string };
+  strand: string;
+  subStrand: string;
+  complete: boolean;
+  source: { page: number | null; slug: string; reviewStatus: string } | null;
+  matrix: RubricIndicator[];
+  learners: RubricLearnerStatus[];
+  timing: RubricTiming | null;
+}
+
+export interface RubricLearnerResponse {
+  available: boolean;
+  learner: { id: string; name: string; stream: string };
+  grade: string;
+  stream: string;
+  subject: { key: string; id: string; name: string };
+  strand: string;
+  subStrand: string;
+  complete: boolean;
+  source: { page: number | null; slug: string; reviewStatus: string } | null;
+  matrix: RubricIndicator[];
+  levels: Record<string, 'EE' | 'ME' | 'AE' | 'BE'>;
+  timing: RubricTiming | null;
+}
+
 export interface KicdDesign {
   id: string;
   category: 'regular' | 'sne';
@@ -160,6 +253,7 @@ export interface KicdDesign {
   standards: string[];
   inquiry: string[];
   resources: string[];
+  assessment?: string[];
   inclusive: string;
   /** Where this design came from — teachers must be able to tell official
    *  KICD curriculum apart from school notes and unverified sample data. */
@@ -170,6 +264,7 @@ export interface KicdDesign {
   versionLabel: string;
   versionDate: string;
   lastCheckedAt: string;
+  suggestedLessons?: number | null;
 }
 
 export interface KicdSource {

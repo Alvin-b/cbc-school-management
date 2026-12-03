@@ -82,8 +82,9 @@ export const Modal: React.FC<{
   open: boolean;
   onClose: () => void;
   title: string;
+  panelClassName?: string;
   children: React.ReactNode;
-}> = ({ open, onClose, title, children }) => {
+}> = ({ open, onClose, title, panelClassName = 'max-w-lg', children }) => {
   if (!open) return null;
   // Portalled to <body>: page wrappers carry `animation: fadeIn … both`, whose
   // retained transform otherwise becomes the containing block for `fixed`,
@@ -91,7 +92,7 @@ export const Modal: React.FC<{
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto">
+      <div className={`relative w-full ${panelClassName} bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl animate-fadeIn max-h-[90vh] overflow-y-auto`}>
         <div className="flex justify-between items-center mb-5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">{title}</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors" aria-label="Close">

@@ -14,8 +14,9 @@ This is the project behind `site-4457d1964dd64e19ba7fec208a2066ee.freebuff.page`
 ## Source of truth for the deployed worker
 
 The deployed worker is **not** the raw `src/` or `worker/src/index.js`. It is the bundled
-`dist-worker/index.js`, produced by `npm run build`, and then patched by
-`scripts/patch-worker-assets.mjs` so the same build also serves the SPA assets.
+`dist-worker/index.js`, produced by `npm run build` (vite build + esbuild bundle). The bundle
+is never hand-patched: auth routes, API routes and static asset routing all come from
+`worker/src/index.js`, so a rebuild always reproduces the deployed worker exactly.
 
 Always deploy from `dist/` + `dist-worker/index.js`. Never deploy source files directly.
 
@@ -102,8 +103,7 @@ node scripts/prepare-sites-deploy.mjs
 That helper:
 
 1. Rebuilds the worker from source (`node scripts/build-worker.mjs`)
-2. Patches asset paths into the worker bundle (`node scripts/patch-worker-assets.mjs`)
-3. Pins `dist/sites/manifest.json` to the exact `dist/assets/index-*.js` and
+2. Pins `dist/sites/manifest.json` to the exact `dist/assets/index-*.js` and
    `dist/assets/index-*.css` produced by `vite build`
 
 Then deploy the pinned manifest:
@@ -258,11 +258,7 @@ terminal.
 ## Scripts reference
 
 - `scripts/build-worker.mjs` — bundles `worker/src/index.js` into `dist-worker/index.js`
-- `scripts/patch-worker-assets.mjs` — rewrites asset paths in the bundled worker so it can
-  serve `dist/assets/*`
-- `scripts/prepare-sites-deploy.mjs` — rebuild + patch + manifest pin in one step
+- `scripts/prepare-sites-deploy.mjs` — rebuild + manifest pin in one step
 - `scripts/check-deploy-artifacts.mjs` — sanity-check that a manifest’s asset tokens match
   the files in `dist/`
 - `scripts/smoke-test-live.mjs` — live checks against the deployed site
-- `scripts/patch-worker-bundle.mjs` — internal helper used during debugging; end users should
-  rebuild from source instead of hand-patching the bundle
