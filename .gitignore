@@ -37,6 +37,9 @@ freebuff-sites-build/
 # never source. It used to be committed by accident (a 90MB D1 sqlite).
 .wrangler/
 
+# D1 dumps: keep the compressed export in db/, never the raw 52MB dump
+db/*.sql
+
 # scratch files from local debugging: logs, exit codes, probe responses, ephemeral tokens
 *.log
 *.exit
