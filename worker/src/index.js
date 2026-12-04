@@ -396,6 +396,17 @@ async function ensureSchema(env) {
     await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_scheme_unique ON scheme_rows (tenant_id, stream, subject_id, term, week, lesson)").run();
   } catch {
   }
+  // Pre-Primary designs were stored with an empty level, which made PP1/PP2
+  // unreachable from the library's level filter. Repair them once per isolate;
+  // fresh seeds derive the level from the grade.
+  try {
+    await env.DB.prepare(
+      "UPDATE kicd_designs SET level = 'Pre-Primary' " +
+      "WHERE (level IS NULL OR level = '') " +
+      "AND (grade LIKE 'PP%' OR grade LIKE 'Pre-Primary%')"
+    ).run();
+  } catch {
+  }
   schemaReady = true;
 }
 async function ensureTenant(env, user) {
@@ -2815,6 +2826,20 @@ async function saveRubricAssessment(env, access, user, body) {
   });
 }
 var KICD_LEVELS = ["Pre-Primary", "Lower Primary", "Upper Primary", "Junior School"];
+// A design's level follows from its grade, so records that arrive without one
+// (the PP1/PP2 rows did) still land in the right band instead of becoming
+// invisible to the library's level filter.
+function levelOfGrade(grade) {
+  const g = String(grade || "").trim();
+  if (!g) return "";
+  if (/^(pp\s*[12]|pre-?primary)/i.test(g)) return "Pre-Primary";
+  const m = g.match(/Grade\s*(\d+)/i);
+  const n = m ? Number(m[1]) : 0;
+  if (n >= 1 && n <= 3) return "Lower Primary";
+  if (n >= 4 && n <= 6) return "Upper Primary";
+  if (n >= 7) return "Junior School";
+  return "";
+}
 var KICD_SOURCES = [
   { key: "materials", label: "CBC Materials", url: "https://kicd.ac.ke/cbc-materials/" },
   { key: "designs", label: "Curriculum Designs", url: "https://kicd.ac.ke/cbc-materials/curriculum-designs/" },
@@ -2905,7 +2930,7 @@ async function ensureKicdLibrary(env, tenantId) {
                 const rid = r.id || `r${i}${Math.random().toString(36).slice(2,7)}`;
                 batch.push(stmt.bind(
                   `cur_${tenantId}_${rid}`, tenantId,
-                  r.category || 'regular', r.level || '', r.grade || '',
+                  r.category || 'regular', r.level || levelOfGrade(r.grade), r.grade || '',
                   r.subject_id || r.subjectId || '', r.strand || '', r.sub_strand || r.subStrand || '',
                   r.outcomes || '[]', r.experiences || '[]', r.competencies || '[]', r.standards || '[]',
                   r.inquiry || '[]', r.resources || '[]', r.assessment || '[]', r.inclusive || '',

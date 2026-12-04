@@ -260,6 +260,9 @@ export default function KicdDesigns({ ctx }: { ctx: AppCtx }) {
             <label className={labelCls} htmlFor="kd-f-grade">Grade</label>
             <select id="kd-f-grade" className={selectCls} value={filterGrade} onChange={(e) => setFilterGrade(e.target.value)}>
               <option value="">All grades</option>
+              {['PP1', 'PP2'].map((g) => (
+                <option key={g} value={`Pre-Primary ${g.slice(2)}`}>{g}</option>
+              ))}
               {Array.from({ length: 9 }, (_, i) => `Grade ${i + 1}`).map((g) => (
                 <option key={g} value={g}>{g}</option>
               ))}
