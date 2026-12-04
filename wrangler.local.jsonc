@@ -1,6 +1,6 @@
 {
   // Local Wrangler preview: same worker bundle, assets and bindings as the
-  // deployed preview environment (D1 is isolated, auth uses the development client).
+  // deployed preview environment (D1 is isolated from production).
   "name": "elimutrack-local",
   "main": "dist-worker/index.js",
   "compatibility_date": "2025-06-01",
@@ -18,9 +18,7 @@
     }
   ],
   "vars": {
-    "FREEBUFF_CLIENT_ID": "582adf3c-2c40-4b2a-bf7f-f54159be978f",
-    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
-    "APP_ORIGIN": "http://localhost:8787"
+    "APP_ORIGIN": "http://localhost:5173,https://8787-ixtrszbawqjzuir1hwquh-1d50c8ab.us5.manus.computer"
   },
   "observability": {
     "enabled": false

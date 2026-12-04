@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS staff_services (
   PRIMARY KEY (staff_id, service)
 );
 
--- Teacher sign-in sessions (admin signs in with Sign in with Freebuff).
+-- Teacher sign-in sessions use the school-issued username and password.
 -- Only the SHA-256 of the cookie token is stored.
 CREATE TABLE IF NOT EXISTS staff_sessions (
   token_hash TEXT PRIMARY KEY,
@@ -128,6 +128,26 @@ CREATE TABLE IF NOT EXISTS staff_sessions (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_staff_sessions_staff ON staff_sessions (staff_id);
+
+-- Administrator accounts use per-user PBKDF2 password hashes and own one tenant.
+CREATE TABLE IF NOT EXISTS admin_accounts (
+  id            TEXT PRIMARY KEY,
+  tenant_id     TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  salt          TEXT NOT NULL,
+  active        INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Store only hashed opaque administrator session tokens.
+CREATE TABLE IF NOT EXISTS admin_account_sessions (
+  token_hash TEXT PRIMARY KEY,
+  admin_id   TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 -- The school's standard lesson plan: sections are a JSON array of
 -- {key,label} written by the admin (keys are positional: sec1..secN).
@@ -470,5 +490,3 @@ CREATE TABLE IF NOT EXISTS kicd_klb_mapping (
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_kicd_klb_map ON kicd_klb_mapping (tenant_id, kicd_design_id, klb_topic_id);
-
-

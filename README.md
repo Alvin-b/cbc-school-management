@@ -7,7 +7,7 @@ This is the project behind `site-4457d1964dd64e19ba7fec208a2066ee.freebuff.page`
 ## What you get
 
 - Teacher sign-in form (`/signin` → `POST /api/auth/login`)
-- “Sign in with Freebuff” for the school admin (`/auth/freebuff/signin`)
+- Email/password sign-in for school administrators; school-issued username/password login for teachers
 - Dashboard, marksbook, attendance, broadsheet, report cards, pathways, fees, WhatsApp, schemes, timetable, record of work, progress, KICD designs, approved resources
 - Multi-tenant D1 schema: one tenant per school, staff scoper per teacher
 
@@ -30,7 +30,6 @@ Always deploy from `dist/` + `dist-worker/index.js`. Never deploy source files d
 - For a real hosted build you also need:
   - Cloudflare D1 database bound as `DB`
   - Cloudflare Assets binding bound as `ASSETS`
-  - (optional) Freebuff auth client/issuer if you want “Sign in with Freebuff”
 
 Do **not** commit `.env`, `.dev.vars`, `wrangler.*.jsonc` with real secrets, or any
 `OPENAI_API_KEY` / auth client secrets. Keep secrets in your host secrets store.
@@ -143,7 +142,7 @@ That command:
 
 - `ASSETS` binding to `./dist`
 - `DB` binding to a local D1 database named `elimutrack`
-- `FREEBUFF_CLIENT_ID`, `FREEBUFF_ISSUER`, `APP_ORIGIN` for local auth dev
+- `APP_ORIGIN` for local auth dev
 
 ## Database setup (local)
 
@@ -162,23 +161,18 @@ wrangler d1 execute elimutrack --config wrangler.local.jsonc --local --file work
 ```
 
 `worker/schema.sql` is the full schema: tenants, learners, marks, attendance, observations,
-payments, staff, staff_classes, staff_services, staff_sessions, lesson plans, schemes,
+payments, staff, staff_classes, staff_services, staff_sessions, admin_accounts,
+admin_account_sessions, lesson plans, schemes,
 timetable, record of work, progress, fees, KICD designs, approved resources, KLB books/topics,
 mappings, school settings, SMS/WhatsApp logs.
 
-## Auth variables (local dev)
+## Administrator account creation and sign-in
 
-For “Sign in with Freebuff” locally, set these in your Wrangler config / env:
-
-```bash
-FREEBUFF_CLIENT_ID=<dev client id>
-FREEBUFF_ISSUER=https://freebuff.com/oidc
-APP_ORIGIN=http://localhost:8787
-```
-
-For production hosting elsewhere, replace with your real OIDC client/issuer and the public
-origin of the deployed site. The worker reads `APP_ORIGIN` to decide localhost vs production
-auth flows.
+Administrators can create an account directly from the sign-in page with their name, email, and a
+password of at least 12 characters. Registration creates a separate Starter Trial school workspace
+and signs the administrator in. Passwords are PBKDF2-hashed in the Worker; session tokens are
+random, HttpOnly cookies stored only as hashes in D1. See the [administrator accounts guide](docs/ADMIN_ACCOUNTS.md).
+Teacher login continues to use the school's issued username and password.
 
 ## Hosting elsewhere (non-Freebuff)
 
@@ -212,7 +206,8 @@ request time.
    `sites-worker.js` or any stale copy
 3. Run `node scripts/smoke-test-live.mjs` against the live URL
 4. Confirm `/api/auth/login` accepts POST and `/api/session` returns JSON
-5. Confirm Freebuff auth vars on the live environment match the site origin
+5. If a new admin cannot register, verify the Worker is connected to the intended D1 database and
+   that the auth tables were created by the Worker or `worker/schema.sql`
 
 ## Sign-in problems this project has had
 
@@ -232,18 +227,15 @@ This is the teacher sign-in 405.
   2. Deploy `dist-worker/index.js` + `dist/`
   3. Confirm `POST /api/auth/login` now returns `400/401/200` instead of `405`
 
-### “Sign in with Freebuff” bouncing back to the login page
+### Administrator cannot create an account or sign in
 
-- `/api/session` was returning the SPA `index.html` instead of JSON.
-- The React app expects JSON from `/api/session`. When it receives HTML, it treats the user
-  as unauthenticated and redirects back to sign-in.
-- A second common cause is a Freebuff auth variable mismatch: `APP_ORIGIN` / client id / issuer
-  on the live site must match the site origin, or the session cookie is not honored.
-- Real fix:
-  1. Deploy the patched worker so `/api/session` routes through the normal API gate and returns
-     JSON
-  2. Verify `GET /api/session` returns `content-type: application/json`
-  3. Set the correct Freebuff auth variables on the live environment
+- A new registration requires a name, a valid email, and a password of at least 12 characters.
+- An existing email returns `409 ACCOUNT_EXISTS`; use the administrator sign-in form instead.
+- Verify `GET /api/session` returns JSON and that the Worker is connected to D1. The Worker creates
+  the administrator account/session tables on its first API request; `npm run db:local` applies
+  the complete schema explicitly for local development.
+- Email ownership is not verified and password recovery is not yet available; administrators should
+  register using an email they control and retain their password securely.
 
 ## If you only want to run the frontend locally
 

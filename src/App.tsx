@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';import { Gradu
 import { api, ApiError, planSpec } from './lib/api';
 import type { Learner, Session } from './lib/types';
 import type { AppCtx, Toast } from './lib/context';
-import { AUTH } from './lib/auth';
 import { STREAMS } from './lib/curriculum';
 import { Badge } from './components/ui';
 import SignIn from './pages/SignIn';
@@ -326,39 +325,21 @@ export default function App() {
             <span className="truncate text-slate-300 font-medium">{session.user?.name || session.user?.email}</span>
           </div>
 
-          {isAdmin ? (
-            <form
-              method="post"
-              action={AUTH.signout}
-              className="bg-slate-950/80 hover:bg-slate-800 border border-slate-800 p-0 rounded-xl"
-              title="Sign out"
-            >
-              <button
-                type="submit"
-                className="px-2.5 py-2 text-slate-400 hover:text-white transition-all"
-                aria-label="Sign out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </form>
-          ) : (
-            // Teachers hold a school session cookie, not a Freebuff one.
-            <button
-              onClick={async () => {
-                try {
-                  await api.post('/api/auth/logout');
-                } finally {
-                  setSession(GUEST_SESSION);
-                  window.location.hash = '';
-                }
-              }}
-              className="bg-slate-950/80 hover:bg-slate-800 border border-slate-800 px-2.5 py-2 rounded-xl text-slate-400 hover:text-white transition-all"
-              title="Sign out"
-              aria-label="Sign out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          )}
+          <button
+            onClick={async () => {
+              try {
+                await api.post('/api/auth/logout');
+              } finally {
+                setSession(GUEST_SESSION);
+                window.location.hash = '';
+              }
+            }}
+            className="bg-slate-950/80 hover:bg-slate-800 border border-slate-800 px-2.5 py-2 rounded-xl text-slate-400 hover:text-white transition-all"
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </header>
 

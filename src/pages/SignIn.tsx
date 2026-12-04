@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { GraduationCap, ShieldCheck, Database, CreditCard, ArrowRight, KeyRound, LogIn } from 'lucide-react';
-import { signInUrl } from '../lib/auth';
+import { GraduationCap, ShieldCheck, Database, CreditCard, KeyRound, LogIn, Mail, UserPlus } from 'lucide-react';
 import { api } from '../lib/api';
 import { inputCls, labelCls, btnPrimary, ErrorNote } from '../components/ui';
 import type { Session } from '../lib/types';
+
+type AdminMode = 'login' | 'register';
 
 export default function SignIn({
   session,
@@ -13,25 +14,60 @@ export default function SignIn({
   session: Session | null;
   onRetry: () => void;
 }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [adminMode, setAdminMode] = useState<AdminMode>('login');
+  const [adminName, setAdminName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [teacherUsername, setTeacherUsername] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [adminError, setAdminError] = useState('');
+  const [teacherError, setTeacherError] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [teacherBusy, setTeacherBusy] = useState(false);
+
+  const administratorSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setAdminBusy(true);
+    setAdminError('');
+    try {
+      if (adminMode === 'register') {
+        if (adminPassword !== confirmPassword) throw new Error('The passwords do not match.');
+        await api.post('/api/auth/admin-register', {
+          name: adminName,
+          email: adminEmail,
+          password: adminPassword,
+        });
+      } else {
+        await api.post('/api/auth/admin-login', { email: adminEmail, password: adminPassword });
+      }
+      await onRetry();
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Sign in failed');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
   const teacherLogin = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setError('');
+    setTeacherBusy(true);
+    setTeacherError('');
     try {
-      await api.post('/api/auth/login', { username, password });
-      // Session cookie is set by the worker: re-read /api/session once, then let
-      // the app decide (sign-in redirect / must-change-login gate / dashboard).
+      await api.post('/api/auth/login', { username: teacherUsername, password: teacherPassword });
       await onRetry();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed');
+      setTeacherError(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
-      setBusy(false);
+      setTeacherBusy(false);
     }
+  };
+
+  const setMode = (next: AdminMode) => {
+    setAdminMode(next);
+    setAdminError('');
+    setAdminPassword('');
+    setConfirmPassword('');
   };
 
   return (
@@ -47,12 +83,7 @@ export default function SignIn({
               <p className="text-xs text-slate-400">Integrated Competency &amp; School Management Suite</p>
             </div>
           </div>
-          <a
-            href={signInUrl()}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-5 py-2.5 rounded-2xl text-xs transition-all shadow-lg shadow-indigo-600/25"
-          >
-            Sign in
-          </a>
+          <span className="text-xs text-slate-400">Secure email and password sign-in</span>
         </div>
       </header>
 
@@ -71,7 +102,7 @@ export default function SignIn({
 
           <ul className="space-y-3 text-sm text-slate-300">
             {[
-              { icon: <ShieldCheck className="w-4 h-4" />, text: 'Sign in with your Freebuff account — your school data stays in your own tenant.' },
+              { icon: <ShieldCheck className="w-4 h-4" />, text: 'Separate administrator accounts and private school workspaces.' },
               { icon: <Database className="w-4 h-4" />, text: 'Learners, marks, attendance, payments and message logs persisted in Cloudflare D1.' },
               { icon: <CreditCard className="w-4 h-4" />, text: 'Start on the Starter Trial, upgrade when you need WhatsApp messaging and CSV exports.' },
             ].map((f, i) => (
@@ -83,12 +114,6 @@ export default function SignIn({
           </ul>
 
           <div className="flex items-center gap-3 pt-2">
-            <a
-              href={signInUrl('/')}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-6 py-3 rounded-2xl text-sm flex items-center gap-2 transition-all shadow-lg shadow-indigo-600/30"
-            >
-              Sign in with Freebuff <ArrowRight className="w-4 h-4" />
-            </a>
             <button
               onClick={onRetry}
               className="bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-semibold px-5 py-3 rounded-2xl text-sm transition-all"
@@ -96,28 +121,105 @@ export default function SignIn({
               Refresh session
             </button>
           </div>
-          {session && !session.authenticated && (
-            <p className="text-xs text-slate-500">
-              You are signed out. Sign in to open your school workspace.
-            </p>
-          )}
 
-          {/* Teachers sign in with the school login the admin created */}
-          <form
-            onSubmit={teacherLogin}
-            className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 space-y-4 max-w-md"
-          >
+          <section className="bg-slate-900/80 border border-indigo-500/30 rounded-3xl p-6 space-y-4 max-w-md">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+              {adminMode === 'register' ? <UserPlus className="w-4 h-4 text-indigo-400" /> : <Mail className="w-4 h-4 text-indigo-400" />}
+              {adminMode === 'register' ? 'Create administrator account' : 'Administrator sign-in'}
+            </div>
+            <form onSubmit={administratorSubmit} className="space-y-4">
+              {adminError && <ErrorNote message={adminError} />}
+              {adminMode === 'register' && (
+                <div>
+                  <label className={labelCls} htmlFor="admin-name">Your name</label>
+                  <input
+                    id="admin-name"
+                    className={inputCls}
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    autoComplete="name"
+                    maxLength={120}
+                    required
+                  />
+                </div>
+              )}
+              <div>
+                <label className={labelCls} htmlFor="admin-email">Email</label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  className={inputCls}
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="admin@school.example"
+                  autoComplete="username"
+                  required
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="admin-password">Password</label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  className={inputCls}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  autoComplete={adminMode === 'register' ? 'new-password' : 'current-password'}
+                  minLength={adminMode === 'register' ? 12 : undefined}
+                  required
+                />
+              </div>
+              {adminMode === 'register' && (
+                <>
+                  <div>
+                    <label className={labelCls} htmlFor="admin-password-confirm">Confirm password</label>
+                    <input
+                      id="admin-password-confirm"
+                      type="password"
+                      className={inputCls}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      autoComplete="new-password"
+                      minLength={12}
+                      required
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Use at least 12 characters. Creating an account opens a separate Starter Trial school workspace.
+                    Email ownership is not verified yet.
+                  </p>
+                </>
+              )}
+              <button type="submit" className={`${btnPrimary} w-full justify-center`} disabled={adminBusy}>
+                {adminMode === 'register' ? <UserPlus className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+                {adminBusy ? 'Please wait…' : adminMode === 'register' ? 'Create account' : 'Sign in as administrator'}
+              </button>
+            </form>
+            <p className="text-center text-xs text-slate-400">
+              {adminMode === 'register' ? 'Already have an account?' : 'New to ElimuTrack?'}{' '}
+              <button
+                type="button"
+                onClick={() => setMode(adminMode === 'register' ? 'login' : 'register')}
+                className="font-semibold text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+              >
+                {adminMode === 'register' ? 'Sign in' : 'Create an administrator account'}
+              </button>
+            </p>
+          </section>
+
+          {/* Teachers continue to use the school-issued username and password. */}
+          <form onSubmit={teacherLogin} className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 space-y-4 max-w-md">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
               <KeyRound className="w-4 h-4 text-indigo-400" /> Teacher sign-in
             </div>
-            {error && <ErrorNote message={error} />}
+            {teacherError && <ErrorNote message={teacherError} />}
             <div>
               <label className={labelCls} htmlFor="staff-username">Username</label>
               <input
                 id="staff-username"
                 className={inputCls}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                value={teacherUsername}
+                onChange={(e) => setTeacherUsername(e.target.value)}
                 placeholder="e.g. j.kamau"
                 autoComplete="username"
                 required
@@ -129,21 +231,24 @@ export default function SignIn({
                 id="staff-password"
                 type="password"
                 className={inputCls}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={teacherPassword}
+                onChange={(e) => setTeacherPassword(e.target.value)}
                 placeholder="Your school password"
                 autoComplete="current-password"
                 required
               />
             </div>
-            <button type="submit" className={`${btnPrimary} w-full justify-center`} disabled={busy}>
-              <LogIn className="w-4 h-4" /> {busy ? 'Signing in…' : 'Sign in with school login'}
+            <button type="submit" className={`${btnPrimary} w-full justify-center`} disabled={teacherBusy}>
+              <LogIn className="w-4 h-4" /> {teacherBusy ? 'Signing in…' : 'Sign in with school login'}
             </button>
             <p className="text-[11px] text-slate-500 leading-relaxed">
               Your administrator creates your username and initial password. You will be asked to change
               them the first time you sign in.
             </p>
           </form>
+          {session && !session.authenticated && (
+            <p className="text-xs text-slate-500">You are signed out. Sign in to open your school workspace.</p>
+          )}
         </div>
 
         <div className="relative animate-fadeIn">

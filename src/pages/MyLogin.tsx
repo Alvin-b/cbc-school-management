@@ -28,7 +28,7 @@ export default function MyLogin({ ctx }: { ctx: AppCtx }) {
           <EmptyState
             icon={<KeyRound className="w-6 h-6" />}
             title="No school login for this account"
-            hint="The school administrator signs in with Sign in with Freebuff, so there is no separate username to change."
+            hint="School administrators sign in with Google. Teacher logins are created and managed by the school administrator."
           />
         </Panel>
       </div>

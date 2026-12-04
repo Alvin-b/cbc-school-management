@@ -5,6 +5,8 @@ dist-worker/
 *.sqlite
 *.local
 .DS_Store
+.dev.vars
+.dev.vars.*
 
 # Local dev server
 .dev-server.log
@@ -67,4 +69,3 @@ legacy-kicd-2024-backup.json
 /teacher-mobile/
 /elimutrack/
 /claw-code/
-ElimuTrackTeacher/build/
